@@ -1,0 +1,5 @@
+/config/mail-secrets.php
+/config/stripe-secrets.php
+/vendor/
+/.env
+.DS_Store
