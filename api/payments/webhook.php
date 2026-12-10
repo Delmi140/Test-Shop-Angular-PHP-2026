@@ -49,6 +49,7 @@ try {
                 id,
                 order_number,
                 total_amount,
+                shipping_amount,
                 currency,
                 created_at,
                 confirmation_email_sent_at
@@ -260,6 +261,18 @@ try {
                 strtotime($order['created_at'])
             );
 
+            // Calculer le sous-total des produits
+            $productsSubtotal = 0;
+
+            foreach ($items as $item) {
+                $productsSubtotal += (float) $item['subtotal'];
+            }
+
+            // Récupérer les frais de livraison
+            $shipping = $formatPrice($order['shipping_amount']);
+
+            // Calculer le total payé
+            $productsSubtotalFormatted = $formatPrice($productsSubtotal);
             $total = $formatPrice($order['total_amount']);
 
             // 8. Créer l'e-mail
@@ -329,9 +342,21 @@ try {
                             </table>
 
                             <div style='margin-top:25px;padding:20px;background-color:#f5f5f5;text-align:right;border-radius:5px;'>
+
+                                <p style='margin:5px 0;font-size:14px;'>
+                                    Sous-total des produits : {$productsSubtotalFormatted}
+                                </p>
+
+                                <p style='margin:5px 0;font-size:14px;'>
+                                    Livraison Colissimo à domicile : {$shipping}
+                                </p>
+
+                                <hr style='border:none;border-top:1px solid #dddddd;margin:15px 0;'>
+
                                 <p style='margin:0;font-size:18px;'>
                                     <strong>Total payé : {$total}</strong>
                                 </p>
+
                             </div>
 
                             <h3 style='margin-top:30px;'>
@@ -387,6 +412,8 @@ try {
                 "Date : " . $orderDate . "\n\n" .
                 "ARTICLES :\n" .
                 $itemsText . "\n" .
+                "Sous-total des produits : " . $productsSubtotalFormatted . "\n" .
+                "Livraison Colissimo à domicile : " . $shipping . "\n" .
                 "Total payé : " . $total . "\n\n" .
                 "Adresse de livraison :\n" .
                 $customer['address'] . "\n" .

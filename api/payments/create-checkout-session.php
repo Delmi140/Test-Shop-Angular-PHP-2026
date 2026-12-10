@@ -38,8 +38,8 @@ try {
 
     // Récupérer la commande
     $stmt = $pdo->prepare("
-        SELECT id, order_number, total_amount, currency,
-               order_status, payment_status
+        SELECT id, order_number, total_amount, shipping_amount, currency,
+            order_status, payment_status
         FROM orders
         WHERE id = :id
     ");
@@ -102,6 +102,25 @@ try {
             'quantity' => (int) $item['quantity']
         ];
     }
+    
+    // Ajouter les frais de livraison Colissimo
+    $shippingCents = (int) round(
+        (float) $order['shipping_amount'] * 100
+    );
+
+    if ($shippingCents > 0) {
+        $lineItems[] = [
+            'price_data' => [
+                'currency' => strtolower($order['currency']),
+                'product_data' => [
+                    'name' => 'Livraison Colissimo à domicile'
+                ],
+                'unit_amount' => $shippingCents
+            ],
+            'quantity' => 1
+        ];
+    }
+
 
     // Créer la session Stripe
     $session = \Stripe\Checkout\Session::create([

@@ -195,24 +195,39 @@ try {
         $totalAmountCents += $subtotalCents;
     }
 
-    // Calculer le montant total
-    $totalAmount = number_format(
-        $totalAmountCents / 100,
+    // Calculer les frais de livraison Colissimo
+    $shippingAmountCents = 799;
+
+    // Ajouter les frais de livraison au sous-total des produits
+    $totalWithShippingCents = $totalAmountCents + $shippingAmountCents;
+
+    // Formater les montants
+    $shippingAmount = number_format(
+        $shippingAmountCents / 100,
         2,
         '.',
         ''
     );
 
-    // Mettre à jour le total de la commande
+    $totalAmount = number_format(
+        $totalWithShippingCents / 100,
+        2,
+        '.',
+        ''
+    );
+
+    // Mettre à jour le total et les frais de livraison de la commande
     $updateOrder = $pdo->prepare("
         UPDATE orders
-        SET total_amount = :total
-        WHERE id = :id
+        SET total_amount = :total,
+            shipping_amount = :shipping
+        WHERE id = :order_id
     ");
 
     $updateOrder->execute([
         ':total' => $totalAmount,
-        ':id' => $data['orderId']
+        ':shipping' => $shippingAmount,
+        ':order_id' => $data['orderId']
     ]);
 
     // Valider la transaction
