@@ -39,7 +39,7 @@ try {
         exit;
     }
 
-    // Retrouver la commande et son paiement
+    // Retrouver la commande, son paiement et ses montants
     $stmt = $pdo->prepare("
         SELECT
             o.id,
@@ -47,6 +47,16 @@ try {
             o.order_status,
             o.payment_status,
             o.currency,
+            o.shipping_amount,
+            o.discount_amount,
+            COALESCE(
+                (
+                    SELECT SUM(oi.subtotal)
+                    FROM order_items oi
+                    WHERE oi.order_id = o.id
+                ),
+                0
+            ) AS subtotal_amount,
             p.amount,
             p.payment_status AS transaction_status
         FROM orders o
@@ -103,12 +113,18 @@ try {
         ];
     }
 
+    // Retourner les informations de la commande
     echo json_encode([
         'success' => true,
         'orderNumber' => $order['order_number'],
         'orderStatus' => $order['order_status'],
         'paymentStatus' => $order['payment_status'],
         'transactionStatus' => $order['transaction_status'],
+
+        'subtotalAmount' => $order['subtotal_amount'],
+        'discountAmount' => $order['discount_amount'],
+        'shippingAmount' => $order['shipping_amount'],
+
         'amountPaid' => $order['amount'],
         'currency' => $order['currency'],
         'products' => $products

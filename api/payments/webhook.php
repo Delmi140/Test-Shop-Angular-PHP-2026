@@ -50,6 +50,7 @@ try {
                 order_number,
                 total_amount,
                 shipping_amount,
+                discount_amount,
                 currency,
                 created_at,
                 confirmation_email_sent_at
@@ -268,10 +269,11 @@ try {
                 $productsSubtotal += (float) $item['subtotal'];
             }
 
-            // Récupérer les frais de livraison
+            // Récupérer la réduction et les frais de livraison
+            $discount = $formatPrice($order['discount_amount']);
             $shipping = $formatPrice($order['shipping_amount']);
 
-            // Calculer le total payé
+            // Calculer le sous-total et le total payé
             $productsSubtotalFormatted = $formatPrice($productsSubtotal);
             $total = $formatPrice($order['total_amount']);
 
@@ -347,6 +349,10 @@ try {
                                     Sous-total des produits : {$productsSubtotalFormatted}
                                 </p>
 
+                                <p style='margin:5px 0;font-size:14px;color:#238636;'>
+                                    Réduction fidélité (5 %) : -{$discount}
+                                </p>
+
                                 <p style='margin:5px 0;font-size:14px;'>
                                     Livraison Colissimo à domicile : {$shipping}
                                 </p>
@@ -413,6 +419,7 @@ try {
                 "ARTICLES :\n" .
                 $itemsText . "\n" .
                 "Sous-total des produits : " . $productsSubtotalFormatted . "\n" .
+                "Réduction fidélité (5 %) : -" . $discount . "\n" .
                 "Livraison Colissimo à domicile : " . $shipping . "\n" .
                 "Total payé : " . $total . "\n\n" .
                 "Adresse de livraison :\n" .

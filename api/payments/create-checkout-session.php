@@ -38,8 +38,15 @@ try {
 
     // Récupérer la commande
     $stmt = $pdo->prepare("
-        SELECT id, order_number, total_amount, shipping_amount, currency,
-            order_status, payment_status
+        SELECT
+            id,
+            order_number,
+            total_amount,
+            shipping_amount,
+            discount_amount,
+            currency,
+            order_status,
+            payment_status
         FROM orders
         WHERE id = :id
     ");
@@ -82,33 +89,145 @@ try {
         );
     }
 
+    
     // Construire les produits pour Stripe
     $lineItems = [];
 
+    $productSubtotalCents = 0;
+    $preparedItems = [];
+
+    // Calculer le sous-total réel des produits en centimes
     foreach ($items as $item) {
 
         $priceCents = (int) round(
             (float) $item['unit_price'] * 100
         );
 
+        $quantity = (int) $item['quantity'];
+
+        if ($priceCents < 0 || $quantity < 1) {
+            throw new RuntimeException(
+                'Un produit contient un montant ou une quantité invalide.'
+            );
+        }
+
+        $subtotalCents = $priceCents * $quantity;
+
+        $productSubtotalCents += $subtotalCents;
+
+        $preparedItems[] = [
+            'title' => $item['product_title'],
+            'quantity' => $quantity,
+            'subtotalCents' => $subtotalCents
+        ];
+    }
+
+    // Récupérer la réduction enregistrée en base de données
+    $discountCents = (int) round(
+        (float) $order['discount_amount'] * 100
+    );
+
+    // Vérifier que la réduction est cohérente
+    if (
+        $discountCents < 0 ||
+        $discountCents > $productSubtotalCents
+    ) {
+        throw new RuntimeException(
+            'Le montant de la réduction est invalide.'
+        );
+    }
+
+    // Répartir la réduction entre les produits
+    $allocatedDiscountCents = 0;
+
+    foreach ($preparedItems as $index => $item) {
+
+        if ($productSubtotalCents > 0) {
+
+            $numerator =
+                $discountCents * $item['subtotalCents'];
+
+            $itemDiscountCents = intdiv(
+                $numerator,
+                $productSubtotalCents
+            );
+
+            $remainder = $numerator % $productSubtotalCents;
+
+        } else {
+
+            $itemDiscountCents = 0;
+            $remainder = 0;
+        }
+
+        $preparedItems[$index]['discountCents'] =
+            $itemDiscountCents;
+
+        $preparedItems[$index]['remainder'] = $remainder;
+
+        $allocatedDiscountCents += $itemDiscountCents;
+    }
+
+    // Distribuer les éventuels centimes restants
+    $remainingCents = $discountCents - $allocatedDiscountCents;
+
+    if ($remainingCents > 0) {
+
+        $sortedIndexes = array_keys($preparedItems);
+
+        usort(
+            $sortedIndexes,
+            function ($a, $b) use ($preparedItems) {
+                return $preparedItems[$b]['remainder']
+                    <=> $preparedItems[$a]['remainder'];
+            }
+        );
+
+        for ($i = 0; $i < $remainingCents; $i++) {
+
+            $index = $sortedIndexes[$i];
+
+            $preparedItems[$index]['discountCents']++;
+        }
+    }
+
+    // Créer les lignes de produits avec leur prix remisé
+    foreach ($preparedItems as $item) {
+
+        $discountedSubtotalCents =
+            $item['subtotalCents'] - $item['discountCents'];
+
+        if ($discountedSubtotalCents <= 0) {
+            continue;
+        }
+
+        // Stripe reçoit une ligne à quantité 1
+        // Le nombre d'articles est indiqué dans le nom
+        $productName = $item['title'];
+
+        if ($item['quantity'] > 1) {
+            $productName .= ' (quantité : ' . $item['quantity'] . ')';
+        }
+
         $lineItems[] = [
             'price_data' => [
                 'currency' => strtolower($order['currency']),
                 'product_data' => [
-                    'name' => $item['product_title']
+                    'name' => $productName
                 ],
-                'unit_amount' => $priceCents
+                'unit_amount' => $discountedSubtotalCents
             ],
-            'quantity' => (int) $item['quantity']
+            'quantity' => 1
         ];
     }
-    
-    // Ajouter les frais de livraison Colissimo
+
+    // Ajouter les frais de livraison sans réduction
     $shippingCents = (int) round(
         (float) $order['shipping_amount'] * 100
     );
 
     if ($shippingCents > 0) {
+
         $lineItems[] = [
             'price_data' => [
                 'currency' => strtolower($order['currency']),
@@ -121,9 +240,24 @@ try {
         ];
     }
 
+    // Vérifier que le total Stripe correspond au total de la commande
+    $expectedTotalCents =
+        $productSubtotalCents
+        - $discountCents
+        + $shippingCents;
 
-    // Créer la session Stripe
-    $session = \Stripe\Checkout\Session::create([
+    $orderTotalCents = (int) round(
+        (float) $order['total_amount'] * 100
+    );
+
+    if ($expectedTotalCents !== $orderTotalCents) {
+        throw new RuntimeException(
+            'Le total Stripe ne correspond pas au total de la commande.'
+        );
+    }
+
+    // Préparer les paramètres de la session Stripe
+    $sessionParams = [
         'mode' => 'payment',
         'line_items' => $lineItems,
 
@@ -137,7 +271,11 @@ try {
             'order_id' => (string) $order['id'],
             'order_number' => $order['order_number']
         ]
-    ]);
+    ];
+
+    
+    // Créer la session Stripe
+    $session = \Stripe\Checkout\Session::create($sessionParams);
 
     // Enregistrer l'identifiant de session
     $update = $pdo->prepare("

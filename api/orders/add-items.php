@@ -3,6 +3,7 @@
 
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: http://localhost:4200');
+header('Access-Control-Allow-Credentials: true');
 header('Access-Control-Allow-Methods: POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type');
 
@@ -21,6 +22,18 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     ]);
     exit;
 }
+
+// Configuration de la session PHP
+session_set_cookie_params([
+    'lifetime' => 0,
+    'path' => '/',
+    'domain' => 'localhost',
+    'secure' => false,
+    'httponly' => true,
+    'samesite' => 'Lax'
+]);
+
+session_start();
 
 require_once __DIR__ . '/../../config/database.php';
 
@@ -46,9 +59,34 @@ try {
 
     $pdo->beginTransaction();
 
+    // Vérifier si un utilisateur est connecté
+    $authenticatedUserId = null;
+
+    if (!empty($_SESSION['user_id'])) {
+
+        $userStmt = $pdo->prepare("
+            SELECT id
+            FROM users
+            WHERE id = :user_id
+              AND is_active = 1
+              AND email_verified_at IS NOT NULL
+            LIMIT 1
+        ");
+
+        $userStmt->execute([
+            ':user_id' => $_SESSION['user_id']
+        ]);
+
+        $authenticatedUser = $userStmt->fetch(PDO::FETCH_ASSOC);
+
+        if ($authenticatedUser) {
+            $authenticatedUserId = (int) $authenticatedUser['id'];
+        }
+    }
+
     // Vérifier que la commande existe et la verrouiller
     $orderStmt = $pdo->prepare(
-        'SELECT id, order_status, payment_status
+        'SELECT id, user_id, order_status, payment_status
          FROM orders
          WHERE id = :id
          FOR UPDATE'
@@ -62,6 +100,17 @@ try {
 
     if (!$order) {
         throw new RuntimeException('Commande introuvable.');
+    }
+
+    // Vérifier que la commande appartient au bon utilisateur
+    $orderUserId = $order['user_id'] !== null
+        ? (int) $order['user_id']
+        : null;
+
+    if ($authenticatedUserId !== $orderUserId) {
+        throw new DomainException(
+            'Cette commande ne correspond pas à votre session.'
+        );
     }
 
     // Vérifier que la commande est encore modifiable
@@ -118,7 +167,6 @@ try {
                 'priceCents' => $priceCents,
                 'quantity' => 0
             ];
-
         }
 
         // Vérifier la cohérence des informations du produit
@@ -198,12 +246,31 @@ try {
     // Calculer les frais de livraison Colissimo
     $shippingAmountCents = 799;
 
-    // Ajouter les frais de livraison au sous-total des produits
-    $totalWithShippingCents = $totalAmountCents + $shippingAmountCents;
+    // Calculer la réduction de 5 % pour les clients connectés
+    $discountAmountCents = 0;
+
+    if ($authenticatedUserId !== null) {
+        $discountAmountCents = (int) round(
+            $totalAmountCents * 0.05
+        );
+    }
+
+    // Calculer le total après réduction et livraison
+    $totalWithShippingCents =
+        $totalAmountCents
+        - $discountAmountCents
+        + $shippingAmountCents;
 
     // Formater les montants
     $shippingAmount = number_format(
         $shippingAmountCents / 100,
+        2,
+        '.',
+        ''
+    );
+
+    $discountAmount = number_format(
+        $discountAmountCents / 100,
         2,
         '.',
         ''
@@ -216,17 +283,19 @@ try {
         ''
     );
 
-    // Mettre à jour le total et les frais de livraison de la commande
+    // Mettre à jour les montants de la commande
     $updateOrder = $pdo->prepare("
         UPDATE orders
         SET total_amount = :total,
-            shipping_amount = :shipping
+            shipping_amount = :shipping,
+            discount_amount = :discount
         WHERE id = :order_id
     ");
 
     $updateOrder->execute([
         ':total' => $totalAmount,
         ':shipping' => $shippingAmount,
+        ':discount' => $discountAmount,
         ':order_id' => $data['orderId']
     ]);
 
@@ -239,8 +308,16 @@ try {
         'success' => true,
         'message' => 'Les articles de la commande ont été synchronisés.',
         'orderId' => $data['orderId'],
-        'totalAmount' => $totalAmount,
-        'productsCount' => count($groupedItems)
+        'productsCount' => count($groupedItems),
+        'subtotalAmount' => number_format(
+            $totalAmountCents / 100,
+            2,
+            '.',
+            ''
+        ),
+        'discountAmount' => $discountAmount,
+        'shippingAmount' => $shippingAmount,
+        'totalAmount' => $totalAmount
     ]);
 
 } catch (InvalidArgumentException $e) {
@@ -256,16 +333,31 @@ try {
         'message' => $e->getMessage()
     ]);
 
+} catch (DomainException $e) {
+
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+
+    http_response_code(403);
+
+    echo json_encode([
+        'success' => false,
+        'message' => $e->getMessage()
+    ]);
+
 } catch (Throwable $e) {
 
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
 
+    error_log('Synchronisation commande : ' . $e->getMessage());
+
     http_response_code(500);
 
     echo json_encode([
         'success' => false,
-        'message' => $e->getMessage()
+        'message' => 'Une erreur est survenue lors de la synchronisation de la commande.'
     ]);
 }
