@@ -171,6 +171,7 @@ try {
             $itemsStmt = $pdo->prepare("
                 SELECT
                     product_title,
+                    product_image,
                     quantity,
                     unit_price,
                     subtotal
@@ -219,8 +220,44 @@ try {
                 $unitPrice = $formatPrice($item['unit_price']);
                 $subtotal = $formatPrice($item['subtotal']);
 
+                // Préparer la photo du produit
+                $imageHtml = '';
+
+                if (!empty($item['product_image'])) {
+
+                    $imageUrl = filter_var(
+                        $item['product_image'],
+                        FILTER_VALIDATE_URL
+                    );
+
+                    // Autoriser uniquement les URL HTTP ou HTTPS
+                    if (
+                        $imageUrl &&
+                        in_array(
+                            strtolower(parse_url($imageUrl, PHP_URL_SCHEME)),
+                            ['http', 'https'],
+                            true
+                        )
+                    ) {
+                        $imageUrl = $escape($imageUrl);
+
+                        $imageHtml = "
+                            <img
+                                src='{$imageUrl}'
+                                alt='{$title}'
+                                width='65'
+                                style='display:block;width:65px;height:auto;border:0;border-radius:4px;'
+                            >
+                        ";
+                    }
+                }
+
                 $itemsHtml .= "
                     <tr>
+
+                        <td style='padding:12px 8px;border-bottom:1px solid #eeeeee;text-align:center;'>
+                            {$imageHtml}
+                        </td>
                         <td style='padding:12px 8px;border-bottom:1px solid #eeeeee;'>
                             {$title}
                         </td>
@@ -270,7 +307,22 @@ try {
             }
 
             // Récupérer la réduction et les frais de livraison
-            $discount = $formatPrice($order['discount_amount']);
+            $discountHtml = '';
+            $discountText = '';
+
+            if ((float) $order['discount_amount'] > 0) {
+                $discount = $formatPrice($order['discount_amount']);
+
+                $discountHtml = "
+                    <p style='margin:5px 0;font-size:14px;color:#238636;'>
+                        Réduction fidélité (5 %) : -{$discount}
+                    </p>
+                ";
+
+                $discountText =
+                    "Réduction fidélité (5 %) : -" . $discount . "\n";
+            }
+
             $shipping = $formatPrice($order['shipping_amount']);
 
             // Calculer le sous-total et le total payé
@@ -332,6 +384,7 @@ try {
                             <table style='width:100%;border-collapse:collapse;font-size:13px;'>
                                 <thead>
                                     <tr style='background-color:#f5f5f5;'>
+                                        <th style='padding:12px 8px;text-align:center;'>Photo</th>
                                         <th style='padding:12px 8px;text-align:left;'>Article</th>
                                         <th style='padding:12px 8px;text-align:center;'>Qté</th>
                                         <th style='padding:12px 8px;text-align:right;'>Prix unitaire</th>
@@ -349,9 +402,7 @@ try {
                                     Sous-total des produits : {$productsSubtotalFormatted}
                                 </p>
 
-                                <p style='margin:5px 0;font-size:14px;color:#238636;'>
-                                    Réduction fidélité (5 %) : -{$discount}
-                                </p>
+                                {$discountHtml}
 
                                 <p style='margin:5px 0;font-size:14px;'>
                                     Livraison Colissimo à domicile : {$shipping}
@@ -419,7 +470,7 @@ try {
                 "ARTICLES :\n" .
                 $itemsText . "\n" .
                 "Sous-total des produits : " . $productsSubtotalFormatted . "\n" .
-                "Réduction fidélité (5 %) : -" . $discount . "\n" .
+                $discountText .
                 "Livraison Colissimo à domicile : " . $shipping . "\n" .
                 "Total payé : " . $total . "\n\n" .
                 "Adresse de livraison :\n" .
