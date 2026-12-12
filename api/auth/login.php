@@ -57,6 +57,7 @@ try {
             users.customer_id,
             users.email,
             users.password_hash,
+            users.role,
             users.is_active,
             users.email_verified_at,
             customers.first_name,
@@ -113,6 +114,7 @@ try {
     // Enregistrer l'utilisateur dans la session PHP
     $_SESSION['user_id'] = (int) $user['id'];
     $_SESSION['customer_id'] = (int) $user['customer_id'];
+    $_SESSION['role'] = $user['role'];
 
     echo json_encode([
         'success' => true,
@@ -122,7 +124,8 @@ try {
             'customerId' => $user['customer_id'],
             'firstName' => $user['first_name'],
             'lastName' => $user['last_name'],
-            'email' => $user['email']
+            'email' => $user['email'],
+            'role' => $user['role']
         ]
     ]);
 

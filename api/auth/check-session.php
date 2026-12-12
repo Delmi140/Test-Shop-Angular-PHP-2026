@@ -50,6 +50,7 @@ try {
             users.id,
             users.customer_id,
             users.email,
+            users.role,
             users.is_active,
             customers.first_name,
             customers.last_name
@@ -79,6 +80,9 @@ try {
         exit;
     }
 
+    // Actualisation du rôle depuis la base de données
+    $_SESSION['role'] = $user['role'];
+
     echo json_encode([
         'success' => true,
         'message' => 'Utilisateur connecté.',
@@ -87,7 +91,8 @@ try {
             'customerId' => $user['customer_id'],
             'firstName' => $user['first_name'],
             'lastName' => $user['last_name'],
-            'email' => $user['email']
+            'email' => $user['email'],
+            'role' => $user['role']
         ]
     ]);
 
